@@ -527,8 +527,10 @@ export default function AlumnoDashboard() {
       setLoadingAcceso(true);
       setErrorAcceso("");
 
-      const resultado: EstadoAccesoAlumno =
-        await verificarAccesoAlumno(idAlumno);
+      const [resultado, datosCuotas] = await Promise.all([
+        verificarAccesoAlumno(idAlumno) as Promise<EstadoAccesoAlumno>,
+        obtenerCuotasAlumno(idAlumno),
+      ]);
 
       if (
         !resultado ||
@@ -539,11 +541,19 @@ export default function AlumnoDashboard() {
         );
       }
 
-      const permitido = resultado.puedeAcceder;
+      const listaCuotas = Array.isArray(datosCuotas) ? datosCuotas : [];
+      setCuotas(listaCuotas);
+
+      // Si el alumno no tiene cuotas registradas aún (alumno nuevo sin historial),
+      // no bloquear el acceso por morosidad.
+      const permitido =
+        listaCuotas.length === 0 ? true : resultado.puedeAcceder;
 
       setAccesoPermitido(permitido);
-      setMensajeAcceso(resultado.mensaje ?? "");
-      setMotivoAcceso(resultado.motivo ?? null);
+      setMensajeAcceso(
+        permitido ? "" : resultado.mensaje ?? ""
+      );
+      setMotivoAcceso(permitido ? null : resultado.motivo ?? null);
 
       if (!permitido) {
         setSeccion("cuotas");
@@ -1188,7 +1198,7 @@ export default function AlumnoDashboard() {
 
       const [datosCuotas, resultadoAcceso] = await Promise.all([
         obtenerCuotasAlumno(idAlumno),
-        verificarAccesoAlumno(idAlumno),
+        verificarAccesoAlumno(idAlumno) as Promise<EstadoAccesoAlumno>,
       ]);
 
       if (
@@ -1200,13 +1210,17 @@ export default function AlumnoDashboard() {
         );
       }
 
-      setCuotas(Array.isArray(datosCuotas) ? datosCuotas : []);
+      const listaCuotas = Array.isArray(datosCuotas) ? datosCuotas : [];
+      setCuotas(listaCuotas);
 
-      const permitido = resultadoAcceso.puedeAcceder;
+      const permitido =
+        listaCuotas.length === 0 ? true : resultadoAcceso.puedeAcceder;
 
       setAccesoPermitido(permitido);
-      setMensajeAcceso(resultadoAcceso.mensaje ?? "");
-      setMotivoAcceso(resultadoAcceso.motivo ?? null);
+      setMensajeAcceso(
+        permitido ? "" : resultadoAcceso.mensaje ?? ""
+      );
+      setMotivoAcceso(permitido ? null : resultadoAcceso.motivo ?? null);
 
       if (!permitido) {
         setSeccion("cuotas");
@@ -1218,10 +1232,12 @@ export default function AlumnoDashboard() {
           ? "¡Acceso habilitado!"
           : "Acceso todavía restringido",
         text: permitido
-          ? "Tu acceso académico está habilitado. ¡Ya podés ingresar a tus secciones!"
+          ? listaCuotas.length === 0
+            ? "Tu acceso académico está habilitado. Todavía no tenés cuotas registradas."
+            : "Tu acceso académico está habilitado. ¡Ya podés ingresar a tus secciones!"
           : resultadoAcceso.mensaje ||
             resultadoAcceso.motivo ||
-            "Todavía no se registró el pago de la cuota correspondiente al mes actual.",
+            "Tenés una cuota vencida pendiente de pago.",
         confirmButtonText: "Aceptar",
       });
 
@@ -1318,10 +1334,14 @@ export default function AlumnoDashboard() {
     const cargarDatosIniciales = async () => {
       try {
         setLoadingAcceso(true);
+        setLoadingCuotas(true);
         setErrorAcceso("");
+        setErrorCuotas("");
 
-        const resultado: EstadoAccesoAlumno =
-          await verificarAccesoAlumno(idAlumno);
+        const [resultado, datosCuotas] = await Promise.all([
+          verificarAccesoAlumno(idAlumno) as Promise<EstadoAccesoAlumno>,
+          obtenerCuotasAlumno(idAlumno),
+        ]);
 
         if (!activo) return;
 
@@ -1332,11 +1352,19 @@ export default function AlumnoDashboard() {
           throw new Error("Respuesta de acceso inválida.");
         }
 
-        setAccesoPermitido(resultado.puedeAcceder);
-        setMensajeAcceso(resultado.mensaje ?? "");
-        setMotivoAcceso(resultado.motivo ?? null);
+        const listaCuotas = Array.isArray(datosCuotas) ? datosCuotas : [];
+        setCuotas(listaCuotas);
 
-        if (!resultado.puedeAcceder) {
+        const permitido =
+          listaCuotas.length === 0 ? true : resultado.puedeAcceder;
+
+        setAccesoPermitido(permitido);
+        setMensajeAcceso(
+          permitido ? "" : resultado.mensaje ?? ""
+        );
+        setMotivoAcceso(permitido ? null : resultado.motivo ?? null);
+
+        if (!permitido) {
           setSeccion("cuotas");
         }
 
@@ -1362,42 +1390,12 @@ export default function AlumnoDashboard() {
       } finally {
         if (activo) {
           setLoadingAcceso(false);
-        }
-      }
-    };
-
-    const cargarCuotasIniciales = async () => {
-      try {
-        setLoadingCuotas(true);
-        setErrorCuotas("");
-
-        const datos = await obtenerCuotasAlumno(idAlumno);
-
-        if (!activo) return;
-
-        setCuotas(Array.isArray(datos) ? datos : []);
-
-      } catch (error: unknown) {
-        console.error("Error cargando cuotas iniciales:", error);
-
-        if (!activo) return;
-
-        setErrorCuotas(
-          obtenerMensajeError(
-            error,
-            "No se pudieron cargar las cuotas."
-          )
-        );
-
-      } finally {
-        if (activo) {
           setLoadingCuotas(false);
         }
       }
     };
 
     void cargarDatosIniciales();
-    void cargarCuotasIniciales();
 
     return () => {
       activo = false;
@@ -1882,7 +1880,7 @@ export default function AlumnoDashboard() {
             <p>
               {mensajeAcceso ||
                 motivoAcceso ||
-                "Tenés una cuota pendiente. Podés consultar tus cuotas y realizar el pago desde esta sección."}
+                "Tenés una cuota vencida pendiente. Podés consultar tus cuotas y realizar el pago desde esta sección."}
             </p>
 
             <div className="restriction-actions">
@@ -3128,9 +3126,11 @@ export default function AlumnoDashboard() {
               ) : cuotas.length === 0 ? (
                 <div className="empty-state">
                   <div className="empty-icon">💳</div>
-                  <h3>No tenés cuotas registradas</h3>
+                  <h3>Todavía no tenés cuotas registradas</h3>
                   <p>
-                    Todavía no hay cuotas asociadas a tu cuenta.
+                    Tu acceso académico está habilitado. Cuando se emita tu
+                    primera cuota mensual, vas a poder consultarla y pagarla
+                    desde acá.
                   </p>
                 </div>
               ) : (
@@ -3280,11 +3280,18 @@ export default function AlumnoDashboard() {
                   </strong>
                 </div>
 
+                {accesoPermitido === true && cuotas.length === 0 && (
+                  <p>
+                    No tenés cuotas registradas todavía; podés usar el panel
+                    con normalidad.
+                  </p>
+                )}
+
                 {accesoPermitido === false && (
                   <p>
                     {mensajeAcceso ||
                       motivoAcceso ||
-                      "No se registró el pago de la cuota correspondiente al mes actual."}
+                      "Tenés una cuota vencida pendiente de pago."}
                   </p>
                 )}
 
