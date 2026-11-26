@@ -30,6 +30,7 @@ import {
 } from "../services/botelines.service";
 
 import {
+  crearPersonaAutorizada,
   obtenerPersonasAutorizadas,
   obtenerHistorialRetiros,
   registrarRetiro,
@@ -84,6 +85,14 @@ type FormularioPlanillaRetiro = {
   fecha_hora: string;
   dni_alumno: string;
   observaciones: string;
+};
+
+type FormularioNuevaPersonaAutorizada = {
+  nombre: string;
+  apellido: string;
+  dni: string;
+  parentesco: string;
+  telefono: string;
 };
 
 // =====================================================
@@ -369,6 +378,18 @@ export default function AlumnoDashboard() {
 
   const [errorPersonasAutorizadas, setErrorPersonasAutorizadas] =
     useState("");
+
+  const [guardandoPersonaAutorizada, setGuardandoPersonaAutorizada] =
+    useState(false);
+
+  const [nuevaPersonaAutorizada, setNuevaPersonaAutorizada] =
+    useState<FormularioNuevaPersonaAutorizada>({
+      nombre: "",
+      apellido: "",
+      dni: "",
+      parentesco: "",
+      telefono: "",
+    });
 
   // =====================================================
   // HISTORIAL DE RETIROS Y PLANILLA DE CONSTANCIA
@@ -682,7 +703,7 @@ export default function AlumnoDashboard() {
   };
 
   // =====================================================
-  // CARGAR PERSONAS AUTORIZADAS
+  // CARGAR Y CREAR PERSONAS AUTORIZADAS
   // =====================================================
 
   const cargarPersonasAutorizadas = async () => {
@@ -714,6 +735,118 @@ export default function AlumnoDashboard() {
 
     } finally {
       setLoadingPersonasAutorizadas(false);
+    }
+  };
+
+  const actualizarCampoNuevaPersona = <
+    K extends keyof FormularioNuevaPersonaAutorizada,
+  >(
+    campo: K,
+    valor: FormularioNuevaPersonaAutorizada[K]
+  ) => {
+    setNuevaPersonaAutorizada((anterior) => ({
+      ...anterior,
+      [campo]: valor,
+    }));
+  };
+
+  const handleAgregarPersonaAutorizada = async () => {
+    if (!idAlumno) {
+      await Swal.fire({
+        icon: "error",
+        title: "Error",
+        text: "No se pudo identificar al alumno.",
+      });
+      return;
+    }
+
+    const nombre = nuevaPersonaAutorizada.nombre.trim();
+    const apellido = nuevaPersonaAutorizada.apellido.trim();
+    const dni = nuevaPersonaAutorizada.dni.trim();
+    const parentesco = nuevaPersonaAutorizada.parentesco.trim();
+    const telefono = nuevaPersonaAutorizada.telefono.trim();
+
+    if (!nombre) {
+      await Swal.fire({
+        icon: "warning",
+        title: "Nombre obligatorio",
+        text: "Ingresá el nombre de la persona autorizada.",
+      });
+      return;
+    }
+
+    if (!apellido) {
+      await Swal.fire({
+        icon: "warning",
+        title: "Apellido obligatorio",
+        text: "Ingresá el apellido de la persona autorizada.",
+      });
+      return;
+    }
+
+    if (!dni) {
+      await Swal.fire({
+        icon: "warning",
+        title: "DNI obligatorio",
+        text: "Ingresá el DNI de la persona autorizada.",
+      });
+      return;
+    }
+
+    try {
+      setGuardandoPersonaAutorizada(true);
+      setErrorPersonasAutorizadas("");
+
+      const respuesta = await crearPersonaAutorizada({
+        id_alumno: idAlumno,
+        nombre,
+        apellido,
+        dni,
+        ...(parentesco ? { parentesco } : {}),
+        ...(telefono ? { telefono } : {}),
+      });
+
+      setNuevaPersonaAutorizada({
+        nombre: "",
+        apellido: "",
+        dni: "",
+        parentesco: "",
+        telefono: "",
+      });
+
+      await cargarPersonasAutorizadas();
+
+      if (respuesta?.persona?.id_autorizada) {
+        setFormularioPlanilla((anterior) => ({
+          ...anterior,
+          id_autorizada: Number(respuesta.persona.id_autorizada),
+          nombre_autorizado: respuesta.persona.nombre ?? nombre,
+          apellido_autorizado: respuesta.persona.apellido ?? apellido,
+          dni_autorizado: respuesta.persona.dni ?? dni,
+          parentesco: respuesta.persona.parentesco ?? parentesco,
+        }));
+      }
+
+      await Swal.fire({
+        icon: "success",
+        title: "Persona autorizada registrada",
+        text:
+          respuesta?.mensaje ||
+          "La persona autorizada se agregó correctamente.",
+      });
+    } catch (error: unknown) {
+      console.error("Error agregando persona autorizada:", error);
+
+      await Swal.fire({
+        icon: "error",
+        title: "No se pudo agregar la persona autorizada",
+        text: obtenerMensajeError(
+          error,
+          "Ocurrió un error al registrar la persona autorizada."
+        ),
+      });
+    } finally {
+      setGuardandoPersonaAutorizada(false);
     }
   };
 
@@ -2339,6 +2472,14 @@ export default function AlumnoDashboard() {
                   <button
                     type="button"
                     className="primary-button"
+                    onClick={() => setSeccion("perfil")}
+                  >
+                    ➕ Agregar en Mi perfil
+                  </button>
+
+                  <button
+                    type="button"
+                    className="secondary-button"
                     onClick={() => setSeccion("planilla-retiro")}
                   >
                     📝 Completar planilla de retiro
@@ -2363,8 +2504,8 @@ export default function AlumnoDashboard() {
                 <p>
                   La entrega se realiza únicamente después de que
                   el profesor verifique la identidad del adulto autorizado.
-                  Si algún dato es incorrecto, comunicate con la
-                  administración de New Era.
+                  Podés agregar personas autorizadas desde la sección{" "}
+                  <strong>Mi perfil</strong>.
                 </p>
               </div>
 
@@ -2382,8 +2523,16 @@ export default function AlumnoDashboard() {
                   <h3>No hay personas autorizadas</h3>
                   <p>
                     Todavía no hay adultos registrados para tu retiro.
-                    Consultá con la administración.
+                    Podés agregarlos desde Mi perfil.
                   </p>
+
+                  <button
+                    type="button"
+                    className="primary-button"
+                    onClick={() => setSeccion("perfil")}
+                  >
+                    Ir a Mi perfil para agregar
+                  </button>
                 </div>
               ) : (
                 <div className="groups-grid">
@@ -3216,6 +3365,185 @@ export default function AlumnoDashboard() {
               </div>
 
             </div>
+
+            {/* AGREGAR Y VER PERSONAS AUTORIZADAS */}
+
+            <div className="dashboard-card">
+
+              <div className="card-header">
+                <div>
+                  <h3>Agregar persona autorizada</h3>
+                  <p>
+                    Registrá los datos del adulto autorizado para retirar al
+                    alumno de la academia.
+                  </p>
+                </div>
+
+                <button
+                  type="button"
+                  className="secondary-button"
+                  onClick={() => void cargarPersonasAutorizadas()}
+                  disabled={loadingPersonasAutorizadas}
+                >
+                  {loadingPersonasAutorizadas
+                    ? "Actualizando..."
+                    : "Actualizar listado"}
+                </button>
+              </div>
+
+              <div className="student-info-grid">
+
+                <div>
+                  <span>Nombre *</span>
+                  <input
+                    type="text"
+                    placeholder="Ej: María"
+                    value={nuevaPersonaAutorizada.nombre}
+                    onChange={(e) =>
+                      actualizarCampoNuevaPersona("nombre", e.target.value)
+                    }
+                    disabled={guardandoPersonaAutorizada}
+                  />
+                </div>
+
+                <div>
+                  <span>Apellido *</span>
+                  <input
+                    type="text"
+                    placeholder="Ej: González"
+                    value={nuevaPersonaAutorizada.apellido}
+                    onChange={(e) =>
+                      actualizarCampoNuevaPersona("apellido", e.target.value)
+                    }
+                    disabled={guardandoPersonaAutorizada}
+                  />
+                </div>
+
+                <div>
+                  <span>DNI *</span>
+                  <input
+                    type="text"
+                    placeholder="Ej: 30123456"
+                    value={nuevaPersonaAutorizada.dni}
+                    onChange={(e) =>
+                      actualizarCampoNuevaPersona("dni", e.target.value)
+                    }
+                    disabled={guardandoPersonaAutorizada}
+                  />
+                </div>
+
+                <div>
+                  <span>Parentesco / Vínculo</span>
+                  <input
+                    type="text"
+                    placeholder="Ej: Madre, Padre, Tío/a..."
+                    value={nuevaPersonaAutorizada.parentesco}
+                    onChange={(e) =>
+                      actualizarCampoNuevaPersona(
+                        "parentesco",
+                        e.target.value
+                      )
+                    }
+                    disabled={guardandoPersonaAutorizada}
+                  />
+                </div>
+
+                <div>
+                  <span>Teléfono</span>
+                  <input
+                    type="text"
+                    placeholder="Ej: 2364123456"
+                    value={nuevaPersonaAutorizada.telefono}
+                    onChange={(e) =>
+                      actualizarCampoNuevaPersona("telefono", e.target.value)
+                    }
+                    disabled={guardandoPersonaAutorizada}
+                  />
+                </div>
+
+              </div>
+
+              <div className="restriction-actions">
+                <button
+                  type="button"
+                  className="primary-button"
+                  onClick={() => void handleAgregarPersonaAutorizada()}
+                  disabled={guardandoPersonaAutorizada}
+                >
+                  {guardandoPersonaAutorizada
+                    ? "Guardando persona autorizada..."
+                    : "➕ Guardar persona autorizada"}
+                </button>
+              </div>
+
+              {errorPersonasAutorizadas && (
+                <div className="dashboard-warning" role="alert">
+                  {errorPersonasAutorizadas}
+                </div>
+              )}
+
+              {loadingPersonasAutorizadas ? (
+                <div className="empty-state">
+                  <p>Cargando personas autorizadas registradas...</p>
+                </div>
+              ) : personasAutorizadas.length === 0 ? (
+                <div className="empty-state">
+                  <div className="empty-icon">👨‍👩‍👧</div>
+                  <h3>Sin personas autorizadas registradas</h3>
+                  <p>
+                    Completá los datos de arriba para agregar a la primera
+                    persona autorizada.
+                  </p>
+                </div>
+              ) : (
+                <div className="groups-grid">
+                  {personasAutorizadas.map((persona) => (
+                    <article
+                      className="group-card"
+                      key={persona.id_autorizada}
+                    >
+                      <div className="group-card-header">
+                        <span>Persona autorizada</span>
+                        <span>Activa</span>
+                      </div>
+
+                      <h3>
+                        {persona.nombre} {persona.apellido}
+                      </h3>
+
+                      <p>
+                        <strong>DNI:</strong> {persona.dni}
+                      </p>
+
+                      <p>
+                        <strong>Parentesco:</strong>{" "}
+                        {persona.parentesco || "No especificado"}
+                      </p>
+
+                      <p>
+                        <strong>Teléfono:</strong>{" "}
+                        {persona.telefono || "No informado"}
+                      </p>
+
+                      <button
+                        type="button"
+                        className="secondary-button"
+                        onClick={() => {
+                          seleccionarPersonaAutorizadaPlanilla(
+                            Number(persona.id_autorizada)
+                          );
+                          setSeccion("planilla-retiro");
+                        }}
+                      >
+                        📝 Usar en planilla de retiro
+                      </button>
+                    </article>
+                  ))}
+                </div>
+              )}
+
+            </div>
+
           </section>
         )}
 
