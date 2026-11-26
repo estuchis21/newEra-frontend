@@ -1,4 +1,3 @@
-
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import Swal from "sweetalert2";
@@ -33,8 +32,11 @@ import {
 import {
   obtenerPersonasAutorizadas,
   obtenerHistorialRetiros,
+  registrarRetiro,
+  obtenerPlanillaRetiro,
   type PersonaAutorizada,
   type RetiroMenor,
+  type PlanillaRetiro,
 } from "../services/retiro-menores.service";
 
 import "./AlumnoDashboard.css";
@@ -51,6 +53,7 @@ type UsuarioGuardado = {
   apellido?: string;
   username?: string;
   email?: string;
+  dni?: string;
 };
 
 type ErrorBackend = {
@@ -68,6 +71,19 @@ type EstadoAccesoAlumno = {
   puedeAcceder: boolean;
   motivo?: string | null;
   mensaje?: string | null;
+};
+
+type FormularioPlanillaRetiro = {
+  id_autorizada: number;
+  nombre_autorizado: string;
+  apellido_autorizado: string;
+  dni_autorizado: string;
+  parentesco: string;
+  id_profesor: number;
+  nombre_profesor: string;
+  fecha_hora: string;
+  dni_alumno: string;
+  observaciones: string;
 };
 
 // =====================================================
@@ -154,6 +170,12 @@ function obtenerIdValido(valor: unknown): number | null {
   const id = Number(valor);
 
   return Number.isInteger(id) && id > 0 ? id : null;
+}
+
+function obtenerFechaHoraLocalInput(): string {
+  const ahora = new Date();
+  const offset = ahora.getTimezoneOffset() * 60000;
+  return new Date(ahora.getTime() - offset).toISOString().slice(0, 16);
 }
 
 // =====================================================
@@ -349,7 +371,7 @@ export default function AlumnoDashboard() {
     useState("");
 
   // =====================================================
-  // HISTORIAL DE RETIROS
+  // HISTORIAL DE RETIROS Y PLANILLA DE CONSTANCIA
   // =====================================================
 
   const [historialRetiros, setHistorialRetiros] =
@@ -357,6 +379,25 @@ export default function AlumnoDashboard() {
 
   const [loadingRetiros, setLoadingRetiros] = useState(false);
   const [errorRetiros, setErrorRetiros] = useState("");
+
+  const [registrandoRetiro, setRegistrandoRetiro] = useState(false);
+  const [loadingPlanilla, setLoadingPlanilla] = useState(false);
+  const [planillaSeleccionada, setPlanillaSeleccionada] =
+    useState<PlanillaRetiro | null>(null);
+
+  const [formularioPlanilla, setFormularioPlanilla] =
+    useState<FormularioPlanillaRetiro>(() => ({
+      id_autorizada: 0,
+      nombre_autorizado: "",
+      apellido_autorizado: "",
+      dni_autorizado: "",
+      parentesco: "",
+      id_profesor: 0,
+      nombre_profesor: "",
+      fecha_hora: obtenerFechaHoraLocalInput(),
+      dni_alumno: usuario?.dni ?? "",
+      observaciones: "",
+    }));
 
   // =====================================================
   // CUOTAS
@@ -713,6 +754,263 @@ export default function AlumnoDashboard() {
   };
 
   // =====================================================
+  // PLANILLA DE CONSTANCIA DE RETIRO DE MENOR
+  // =====================================================
+
+  const actualizarCampoPlanilla = <K extends keyof FormularioPlanillaRetiro>(
+    campo: K,
+    valor: FormularioPlanillaRetiro[K]
+  ) => {
+    setPlanillaSeleccionada(null);
+    setFormularioPlanilla((anterior) => ({
+      ...anterior,
+      [campo]: valor,
+    }));
+  };
+
+  const seleccionarPersonaAutorizadaPlanilla = (idAutorizada: number) => {
+    setPlanillaSeleccionada(null);
+    const persona = personasAutorizadas.find(
+      (item) => Number(item.id_autorizada) === idAutorizada
+    );
+
+    if (!persona) {
+      setFormularioPlanilla((anterior) => ({
+        ...anterior,
+        id_autorizada: 0,
+      }));
+      return;
+    }
+
+    setFormularioPlanilla((anterior) => ({
+      ...anterior,
+      id_autorizada: Number(persona.id_autorizada),
+      nombre_autorizado: persona.nombre ?? "",
+      apellido_autorizado: persona.apellido ?? "",
+      dni_autorizado: persona.dni ?? "",
+      parentesco: persona.parentesco ?? "",
+    }));
+  };
+
+  const handleRegistrarConstanciaRetiro = async () => {
+    if (!idAlumno) {
+      await Swal.fire({
+        icon: "error",
+        title: "Error",
+        text: "No se pudo identificar al alumno.",
+      });
+      return;
+    }
+
+    if (!obtenerIdValido(formularioPlanilla.id_autorizada)) {
+      await Swal.fire({
+        icon: "warning",
+        title: "Persona autorizada requerida",
+        text: "Seleccioná una persona autorizada registrada para dejar constancia oficial del retiro.",
+      });
+      return;
+    }
+
+    if (!obtenerIdValido(formularioPlanilla.id_profesor)) {
+      await Swal.fire({
+        icon: "warning",
+        title: "Profesor requerido",
+        text: "Seleccioná o ingresá un ID de profesor válido que autoriza la entrega.",
+      });
+      return;
+    }
+
+    try {
+      setRegistrandoRetiro(true);
+
+      const detalleConstancia = [
+        formularioPlanilla.observaciones.trim(),
+        formularioPlanilla.dni_alumno.trim()
+          ? `DNI Alumno: ${formularioPlanilla.dni_alumno.trim()}`
+          : "",
+        formularioPlanilla.fecha_hora
+          ? `Fecha declarada: ${formatearFechaHora(formularioPlanilla.fecha_hora)}`
+          : "",
+      ]
+        .filter(Boolean)
+        .join(" | ");
+
+      const respuesta = await registrarRetiro({
+        id_alumno: idAlumno,
+        id_autorizada: Number(formularioPlanilla.id_autorizada),
+        id_profesor: Number(formularioPlanilla.id_profesor),
+        ...(detalleConstancia ? { observaciones: detalleConstancia } : {}),
+      });
+
+      await cargarHistorialRetiros();
+
+      if (respuesta?.retiro?.id_retiro) {
+        const planilla = await obtenerPlanillaRetiro(respuesta.retiro.id_retiro);
+        setPlanillaSeleccionada(planilla);
+      }
+
+      await Swal.fire({
+        icon: "success",
+        title: "Constancia registrada",
+        text:
+          respuesta?.mensaje ||
+          "El retiro del menor quedó registrado correctamente y la planilla está lista.",
+      });
+    } catch (error: unknown) {
+      console.error("Error registrando constancia de retiro:", error);
+
+      await Swal.fire({
+        icon: "error",
+        title: "No se pudo registrar el retiro",
+        text: obtenerMensajeError(
+          error,
+          "No se pudo registrar la constancia de retiro."
+        ),
+      });
+    } finally {
+      setRegistrandoRetiro(false);
+    }
+  };
+
+  const handleVerPlanillaRetiro = async (idRetiro: number) => {
+    if (!obtenerIdValido(idRetiro)) {
+      await Swal.fire({
+        icon: "error",
+        title: "Retiro inválido",
+        text: "No se pudo identificar el registro de retiro.",
+      });
+      return;
+    }
+
+    try {
+      setLoadingPlanilla(true);
+      const planilla = await obtenerPlanillaRetiro(idRetiro);
+
+      setPlanillaSeleccionada(planilla);
+      setFormularioPlanilla({
+        id_autorizada: Number(planilla.retiro.id_autorizada ?? 0),
+        nombre_autorizado: planilla.retiro.nombre_autorizado ?? "",
+        apellido_autorizado: planilla.retiro.apellido_autorizado ?? "",
+        dni_autorizado: planilla.retiro.dni_autorizado ?? "",
+        parentesco: planilla.retiro.parentesco ?? "",
+        id_profesor: Number(planilla.retiro.id_profesor ?? 0),
+        nombre_profesor: `${planilla.retiro.nombre_profesor ?? ""} ${
+          planilla.retiro.apellido_profesor ?? ""
+        }`.trim(),
+        fecha_hora: planilla.retiro.fecha_hora
+          ? String(planilla.retiro.fecha_hora).slice(0, 16)
+          : obtenerFechaHoraLocalInput(),
+        dni_alumno: planilla.retiro.dni_alumno ?? "",
+        observaciones: planilla.retiro.observaciones ?? "",
+      });
+
+      setSeccion("planilla-retiro");
+    } catch (error: unknown) {
+      console.error("Error obteniendo planilla de retiro:", error);
+
+      await Swal.fire({
+        icon: "error",
+        title: "No se pudo cargar la planilla",
+        text: obtenerMensajeError(
+          error,
+          "No se pudo obtener la planilla oficial del retiro."
+        ),
+      });
+    } finally {
+      setLoadingPlanilla(false);
+    }
+  };
+
+  const handleDescargarPlanillaTexto = () => {
+    const nombreAlumnoActual = `${
+      alumno?.nombre ?? usuario?.nombre ?? "Alumno"
+    } ${alumno?.apellido ?? usuario?.apellido ?? ""}`.trim();
+
+    const retiroOficial = planillaSeleccionada?.retiro;
+
+    const contenido = [
+      "============================================================",
+      planillaSeleccionada?.titulo ||
+        "PLANILLA DE CONSTANCIA DE RETIRO DE MENOR DE EDAD",
+      planillaSeleccionada?.academia || "NEW ERA ACADEMY",
+      "============================================================",
+      retiroOficial
+        ? `N° de Constancia Oficial: #${retiroOficial.id_retiro}`
+        : "Estado: Borrador / Pendiente de registro",
+      `Fecha y Hora de Retiro: ${
+        retiroOficial
+          ? formatearFechaHora(retiroOficial.fecha_hora)
+          : formatearFechaHora(formularioPlanilla.fecha_hora)
+      }`,
+      "",
+      "1. DATOS DEL ALUMNO MENOR DE EDAD",
+      `   - Nombre y Apellido: ${
+        retiroOficial
+          ? `${retiroOficial.nombre_alumno} ${retiroOficial.apellido_alumno}`
+          : nombreAlumnoActual
+      }`,
+      `   - ID Alumno: #${idAlumno ?? "-"}`,
+      `   - DNI Alumno: ${
+        retiroOficial?.dni_alumno || formularioPlanilla.dni_alumno || "-"
+      }`,
+      "",
+      "2. DATOS DEL ADULTO AUTORIZADO QUE RETIRA",
+      `   - Nombre y Apellido: ${
+        retiroOficial
+          ? `${retiroOficial.nombre_autorizado} ${retiroOficial.apellido_autorizado}`
+          : `${formularioPlanilla.nombre_autorizado} ${formularioPlanilla.apellido_autorizado}`.trim() ||
+            "-"
+      }`,
+      `   - DNI: ${
+        retiroOficial?.dni_autorizado ||
+        formularioPlanilla.dni_autorizado ||
+        "-"
+      }`,
+      `   - Vínculo / Parentesco: ${
+        retiroOficial?.parentesco || formularioPlanilla.parentesco || "-"
+      }`,
+      "",
+      "3. DATOS DEL DOCENTE / RESPONSABLE QUE ENTREGA",
+      `   - Profesor/a: ${
+        retiroOficial
+          ? `${retiroOficial.nombre_profesor} ${retiroOficial.apellido_profesor}`
+          : formularioPlanilla.nombre_profesor ||
+            (formularioPlanilla.id_profesor
+              ? `Profesor #${formularioPlanilla.id_profesor}`
+              : "-")
+      }`,
+      "",
+      "4. OBSERVACIONES",
+      `   ${
+        retiroOficial?.observaciones ||
+        formularioPlanilla.observaciones ||
+        "Sin observaciones adicionales."
+      }`,
+      "",
+      "------------------------------------------------------------",
+      "Dejo constancia de haber retirado al menor de edad arriba",
+      "mencionado de las instalaciones de New Era Academy, habiendo",
+      "acreditado mi identidad ante el docente responsable.",
+      "",
+      "Firma del Adulto que retira: _______________________________",
+      "Aclaración y DNI:            _______________________________",
+      "",
+      "Firma del Profesor/a:        _______________________________",
+      "============================================================",
+    ].join("\n");
+
+    const blob = new Blob([contenido], {
+      type: "text/plain;charset=utf-8",
+    });
+    const url = URL.createObjectURL(blob);
+    const enlace = document.createElement("a");
+    enlace.href = url;
+    enlace.download = `constancia-retiro-alumno-${idAlumno ?? "menor"}.txt`;
+    enlace.click();
+    URL.revokeObjectURL(url);
+  };
+
+  // =====================================================
   // CARGAR CUOTAS
   // =====================================================
 
@@ -1001,6 +1299,48 @@ export default function AlumnoDashboard() {
   }, [idAlumno]);
 
   // =====================================================
+  // AUTOCOMPLETAR DATOS DE PLANILLA SEGÚN PERSONAS Y GRUPOS
+  // =====================================================
+
+  useEffect(() => {
+    if (personasAutorizadas.length === 0) return;
+
+    setFormularioPlanilla((anterior) => {
+      if (anterior.id_autorizada > 0) return anterior;
+      const primera = personasAutorizadas[0];
+
+      return {
+        ...anterior,
+        id_autorizada: Number(primera.id_autorizada),
+        nombre_autorizado: primera.nombre ?? "",
+        apellido_autorizado: primera.apellido ?? "",
+        dni_autorizado: primera.dni ?? "",
+        parentesco: primera.parentesco ?? "",
+      };
+    });
+  }, [personasAutorizadas]);
+
+  useEffect(() => {
+    if (grupos.length === 0) return;
+
+    const grupoConProfesor = grupos.find((g) =>
+      obtenerIdValido((g as Grupo & { id_profesor?: unknown }).id_profesor)
+    ) as (Grupo & { id_profesor?: number }) | undefined;
+
+    if (!grupoConProfesor?.id_profesor) return;
+
+    setFormularioPlanilla((anterior) => {
+      if (anterior.id_profesor > 0) return anterior;
+
+      return {
+        ...anterior,
+        id_profesor: Number(grupoConProfesor.id_profesor),
+        nombre_profesor: grupoConProfesor.profesor ?? "",
+      };
+    });
+  }, [grupos]);
+
+  // =====================================================
   // GRUPOS DISPONIBLES
   // =====================================================
 
@@ -1212,6 +1552,28 @@ export default function AlumnoDashboard() {
         !gruposInscritos.has(Number(grupo.id_grupo))
     );
 
+  const profesoresGrupos = Array.from(
+    new Map(
+      grupos
+        .map((g) => {
+          const grupoConProf = g as Grupo & { id_profesor?: unknown };
+          const idProf = obtenerIdValido(grupoConProf.id_profesor);
+          if (!idProf) return null;
+          return [
+            idProf,
+            {
+              id_profesor: idProf,
+              nombre: grupoConProf.profesor ?? `Profesor #${idProf}`,
+            },
+          ] as const;
+        })
+        .filter(
+          (item): item is readonly [number, { id_profesor: number; nombre: string }] =>
+            item !== null
+        )
+    ).values()
+  );
+
   // =====================================================
   // RENDER
   // =====================================================
@@ -1295,6 +1657,15 @@ export default function AlumnoDashboard() {
 
           <button
             className={
+              seccion === "planilla-retiro" ? "active" : ""
+            }
+            onClick={() => setSeccion("planilla-retiro")}
+          >
+            📝 <span>Planilla de retiro</span>
+          </button>
+
+          <button
+            className={
               seccion === "historial-retiros" ? "active" : ""
             }
             onClick={() => setSeccion("historial-retiros")}
@@ -1342,6 +1713,8 @@ export default function AlumnoDashboard() {
               {seccion === "inscribirme" && "Inscribirme"}
               {seccion === "boletines" && "Mis boletines"}
               {seccion === "retiros" && "Personas autorizadas"}
+              {seccion === "planilla-retiro" &&
+                "Planilla de retiro de menor"}
               {seccion === "historial-retiros" && "Historial de retiros"}
               {seccion === "cuotas" && "Mis cuotas"}
               {seccion === "perfil" && "Mi perfil"}
@@ -1962,16 +2335,26 @@ export default function AlumnoDashboard() {
                   </p>
                 </div>
 
-                <button
-                  type="button"
-                  className="secondary-button"
-                  onClick={() => void cargarPersonasAutorizadas()}
-                  disabled={loadingPersonasAutorizadas}
-                >
-                  {loadingPersonasAutorizadas
-                    ? "Actualizando..."
-                    : "Actualizar"}
-                </button>
+                <div style={{ display: "flex", gap: "10px", flexWrap: "wrap" }}>
+                  <button
+                    type="button"
+                    className="primary-button"
+                    onClick={() => setSeccion("planilla-retiro")}
+                  >
+                    📝 Completar planilla de retiro
+                  </button>
+
+                  <button
+                    type="button"
+                    className="secondary-button"
+                    onClick={() => void cargarPersonasAutorizadas()}
+                    disabled={loadingPersonasAutorizadas}
+                  >
+                    {loadingPersonasAutorizadas
+                      ? "Actualizando..."
+                      : "Actualizar"}
+                  </button>
+                </div>
               </div>
 
               <div className="dashboard-warning">
@@ -2034,11 +2417,404 @@ export default function AlumnoDashboard() {
                         {persona.telefono || "No informado"}
                       </p>
 
+                      <button
+                        type="button"
+                        className="secondary-button"
+                        onClick={() => {
+                          seleccionarPersonaAutorizadaPlanilla(
+                            Number(persona.id_autorizada)
+                          );
+                          setSeccion("planilla-retiro");
+                        }}
+                      >
+                        📝 Generar planilla de retiro
+                      </button>
+
                     </article>
                   ))}
 
                 </div>
               )}
+
+            </div>
+          </section>
+        )}
+
+        {/* =================================================
+            PLANILLA DE CONSTANCIA DE RETIRO DE MENOR
+        ================================================= */}
+
+        {seccion === "planilla-retiro" && (
+          <section className="dashboard-section">
+
+            <div className="dashboard-card">
+
+              <div className="card-header">
+                <div>
+                  <h3>Planilla de constancia de retiro de menor</h3>
+                  <p>
+                    Completá los datos del adulto autorizado para dejar
+                    constancia formal del retiro del alumno menor de edad.
+                  </p>
+                </div>
+
+                <div style={{ display: "flex", gap: "10px", flexWrap: "wrap" }}>
+                  <button
+                    type="button"
+                    className="secondary-button"
+                    onClick={() => window.print()}
+                  >
+                    🖨️ Imprimir / PDF
+                  </button>
+
+                  <button
+                    type="button"
+                    className="secondary-button"
+                    onClick={handleDescargarPlanillaTexto}
+                  >
+                    ⬇️ Descargar constancia
+                  </button>
+                </div>
+              </div>
+
+              <div className="dashboard-warning">
+                <strong>Declaración de retiro de menor de edad</strong>
+                <p>
+                  Completá los campos de la constancia. Podés registrarla
+                  en el sistema con una persona autorizada habilitada y
+                  generar el comprobante firmado para presentar en la academia.
+                </p>
+              </div>
+
+              {/* FORMULARIO DE CARGA DE DATOS */}
+              <div className="student-info-grid">
+
+                <div>
+                  <span>Persona autorizada registrada</span>
+                  <select
+                    value={formularioPlanilla.id_autorizada}
+                    onChange={(e) =>
+                      seleccionarPersonaAutorizadaPlanilla(
+                        Number(e.target.value)
+                      )
+                    }
+                    disabled={registrandoRetiro}
+                  >
+                    <option value={0}>
+                      Seleccioná un adulto autorizado...
+                    </option>
+                    {personasAutorizadas.map((persona) => (
+                      <option
+                        key={persona.id_autorizada}
+                        value={persona.id_autorizada}
+                      >
+                        {persona.nombre} {persona.apellido} — DNI{" "}
+                        {persona.dni}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <span>Nombre del adulto que retira</span>
+                  <input
+                    type="text"
+                    placeholder="Nombre"
+                    value={formularioPlanilla.nombre_autorizado}
+                    onChange={(e) =>
+                      actualizarCampoPlanilla(
+                        "nombre_autorizado",
+                        e.target.value
+                      )
+                    }
+                    disabled={registrandoRetiro}
+                  />
+                </div>
+
+                <div>
+                  <span>Apellido del adulto que retira</span>
+                  <input
+                    type="text"
+                    placeholder="Apellido"
+                    value={formularioPlanilla.apellido_autorizado}
+                    onChange={(e) =>
+                      actualizarCampoPlanilla(
+                        "apellido_autorizado",
+                        e.target.value
+                      )
+                    }
+                    disabled={registrandoRetiro}
+                  />
+                </div>
+
+                <div>
+                  <span>DNI del adulto que retira</span>
+                  <input
+                    type="text"
+                    placeholder="Ej: 30123456"
+                    value={formularioPlanilla.dni_autorizado}
+                    onChange={(e) =>
+                      actualizarCampoPlanilla(
+                        "dni_autorizado",
+                        e.target.value
+                      )
+                    }
+                    disabled={registrandoRetiro}
+                  />
+                </div>
+
+                <div>
+                  <span>Parentesco / Vínculo</span>
+                  <input
+                    type="text"
+                    placeholder="Madre, Padre, Tutor/a..."
+                    value={formularioPlanilla.parentesco}
+                    onChange={(e) =>
+                      actualizarCampoPlanilla("parentesco", e.target.value)
+                    }
+                    disabled={registrandoRetiro}
+                  />
+                </div>
+
+                <div>
+                  <span>DNI del alumno menor</span>
+                  <input
+                    type="text"
+                    placeholder="DNI del menor"
+                    value={formularioPlanilla.dni_alumno}
+                    onChange={(e) =>
+                      actualizarCampoPlanilla("dni_alumno", e.target.value)
+                    }
+                    disabled={registrandoRetiro}
+                  />
+                </div>
+
+                <div>
+                  <span>Profesor que entrega al menor</span>
+                  {profesoresGrupos.length > 0 ? (
+                    <select
+                      value={formularioPlanilla.id_profesor}
+                      onChange={(e) => {
+                        const idProf = Number(e.target.value);
+                        const encontrado = profesoresGrupos.find(
+                          (p) => p.id_profesor === idProf
+                        );
+                        setPlanillaSeleccionada(null);
+                        setFormularioPlanilla((anterior) => ({
+                          ...anterior,
+                          id_profesor: idProf,
+                          nombre_profesor: encontrado?.nombre ?? "",
+                        }));
+                      }}
+                      disabled={registrandoRetiro}
+                    >
+                      <option value={0}>Seleccioná profesor...</option>
+                      {profesoresGrupos.map((prof) => (
+                        <option
+                          key={prof.id_profesor}
+                          value={prof.id_profesor}
+                        >
+                          {prof.nombre} (#{prof.id_profesor})
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <input
+                      type="number"
+                      min="1"
+                      step="1"
+                      placeholder="ID del profesor"
+                      value={formularioPlanilla.id_profesor || ""}
+                      onChange={(e) =>
+                        actualizarCampoPlanilla(
+                          "id_profesor",
+                          Number(e.target.value)
+                        )
+                      }
+                      disabled={registrandoRetiro}
+                    />
+                  )}
+                </div>
+
+                <div>
+                  <span>Fecha y hora de retiro</span>
+                  <input
+                    type="datetime-local"
+                    value={formularioPlanilla.fecha_hora}
+                    onChange={(e) =>
+                      actualizarCampoPlanilla("fecha_hora", e.target.value)
+                    }
+                    disabled={registrandoRetiro}
+                  />
+                </div>
+
+                <div>
+                  <span>Observaciones</span>
+                  <input
+                    type="text"
+                    placeholder="Ej: Retiro anticipado con autorización"
+                    value={formularioPlanilla.observaciones}
+                    onChange={(e) =>
+                      actualizarCampoPlanilla(
+                        "observaciones",
+                        e.target.value
+                      )
+                    }
+                    disabled={registrandoRetiro}
+                  />
+                </div>
+
+              </div>
+
+              <div className="restriction-actions">
+                <button
+                  type="button"
+                  className="primary-button"
+                  onClick={() => void handleRegistrarConstanciaRetiro()}
+                  disabled={registrandoRetiro}
+                >
+                  {registrandoRetiro
+                    ? "Registrando constancia..."
+                    : "✅ Dejar constancia y registrar retiro"}
+                </button>
+
+                <button
+                  type="button"
+                  className="secondary-button"
+                  onClick={() => {
+                    setPlanillaSeleccionada(null);
+                    setFormularioPlanilla((anterior) => ({
+                      ...anterior,
+                      fecha_hora: obtenerFechaHoraLocalInput(),
+                      observaciones: "",
+                    }));
+                  }}
+                  disabled={registrandoRetiro}
+                >
+                  Limpiar campos
+                </button>
+              </div>
+
+              {/* VISTA PREVIA DE LA PLANILLA OFICIAL */}
+              <article className="dashboard-card">
+
+                <div className="card-header">
+                  <div>
+                    <h3>
+                      {planillaSeleccionada?.titulo ||
+                        "CONSTANCIA DE RETIRO DE ALUMNO MENOR DE EDAD"}
+                    </h3>
+                    <p>
+                      {planillaSeleccionada?.academia || "New Era Academy"}
+                      {planillaSeleccionada?.retiro?.id_retiro
+                        ? ` · Constancia Oficial #${planillaSeleccionada.retiro.id_retiro}`
+                        : " · Vista previa de constancia"}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="student-info-grid">
+
+                  <div>
+                    <span>Alumno menor de edad</span>
+                    <strong>
+                      {planillaSeleccionada?.retiro
+                        ? `${planillaSeleccionada.retiro.nombre_alumno} ${planillaSeleccionada.retiro.apellido_alumno}`
+                        : nombreCompleto}
+                    </strong>
+                  </div>
+
+                  <div>
+                    <span>DNI del alumno</span>
+                    <strong>
+                      {planillaSeleccionada?.retiro?.dni_alumno ||
+                        formularioPlanilla.dni_alumno ||
+                        "-"}
+                    </strong>
+                  </div>
+
+                  <div>
+                    <span>Fecha y hora</span>
+                    <strong>
+                      {planillaSeleccionada?.retiro?.fecha_hora
+                        ? formatearFechaHora(
+                            planillaSeleccionada.retiro.fecha_hora
+                          )
+                        : formatearFechaHora(formularioPlanilla.fecha_hora)}
+                    </strong>
+                  </div>
+
+                  <div>
+                    <span>Adulto que retira</span>
+                    <strong>
+                      {planillaSeleccionada?.retiro
+                        ? `${planillaSeleccionada.retiro.nombre_autorizado} ${planillaSeleccionada.retiro.apellido_autorizado}`
+                        : `${formularioPlanilla.nombre_autorizado} ${formularioPlanilla.apellido_autorizado}`.trim() ||
+                          "-"}
+                    </strong>
+                  </div>
+
+                  <div>
+                    <span>DNI del adulto</span>
+                    <strong>
+                      {planillaSeleccionada?.retiro?.dni_autorizado ||
+                        formularioPlanilla.dni_autorizado ||
+                        "-"}
+                    </strong>
+                  </div>
+
+                  <div>
+                    <span>Parentesco</span>
+                    <strong>
+                      {planillaSeleccionada?.retiro?.parentesco ||
+                        formularioPlanilla.parentesco ||
+                        "-"}
+                    </strong>
+                  </div>
+
+                  <div>
+                    <span>Docente responsable</span>
+                    <strong>
+                      {planillaSeleccionada?.retiro
+                        ? `${planillaSeleccionada.retiro.nombre_profesor} ${planillaSeleccionada.retiro.apellido_profesor}`
+                        : formularioPlanilla.nombre_profesor ||
+                          (formularioPlanilla.id_profesor
+                            ? `Profesor #${formularioPlanilla.id_profesor}`
+                            : "-")}
+                    </strong>
+                  </div>
+
+                  <div>
+                    <span>Observaciones</span>
+                    <strong>
+                      {planillaSeleccionada?.retiro?.observaciones ||
+                        formularioPlanilla.observaciones ||
+                        "Sin observaciones"}
+                    </strong>
+                  </div>
+
+                </div>
+
+                <p>
+                  Por medio de la presente dejo constancia formal de haber
+                  retirado al alumno menor de edad indicado en esta planilla de{" "}
+                  <strong>New Era Academy</strong>, habiendo acreditado mi
+                  identidad y autorización vigente ante el docente responsable.
+                </p>
+
+                <div className="student-info-grid">
+                  <div>
+                    <span>Firma y aclaración del adulto que retira</span>
+                    <strong>______________________________</strong>
+                  </div>
+
+                  <div>
+                    <span>Firma del profesor / institución</span>
+                    <strong>______________________________</strong>
+                  </div>
+                </div>
+
+              </article>
 
             </div>
           </section>
@@ -2062,14 +2838,24 @@ export default function AlumnoDashboard() {
                   </p>
                 </div>
 
-                <button
-                  type="button"
-                  className="secondary-button"
-                  onClick={() => void cargarHistorialRetiros()}
-                  disabled={loadingRetiros}
-                >
-                  {loadingRetiros ? "Actualizando..." : "Actualizar"}
-                </button>
+                <div style={{ display: "flex", gap: "10px", flexWrap: "wrap" }}>
+                  <button
+                    type="button"
+                    className="primary-button"
+                    onClick={() => setSeccion("planilla-retiro")}
+                  >
+                    📝 Nueva constancia
+                  </button>
+
+                  <button
+                    type="button"
+                    className="secondary-button"
+                    onClick={() => void cargarHistorialRetiros()}
+                    disabled={loadingRetiros}
+                  >
+                    {loadingRetiros ? "Actualizando..." : "Actualizar"}
+                  </button>
+                </div>
               </div>
 
               {loadingRetiros ? (
@@ -2100,6 +2886,7 @@ export default function AlumnoDashboard() {
                         <th>DNI</th>
                         <th>Parentesco</th>
                         <th>Profesor</th>
+                        <th>Constancia</th>
                       </tr>
                     </thead>
 
@@ -2123,6 +2910,21 @@ export default function AlumnoDashboard() {
                           <td>
                             {retiro.nombre_profesor}{" "}
                             {retiro.apellido_profesor}
+                          </td>
+
+                          <td>
+                            <button
+                              type="button"
+                              className="secondary-button"
+                              disabled={loadingPlanilla}
+                              onClick={() =>
+                                void handleVerPlanillaRetiro(retiro.id_retiro)
+                              }
+                            >
+                              {loadingPlanilla
+                                ? "Cargando..."
+                                : "📝 Ver planilla"}
+                            </button>
                           </td>
 
                         </tr>
