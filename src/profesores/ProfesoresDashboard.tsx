@@ -1,4 +1,3 @@
-
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import Swal from "sweetalert2";
@@ -34,6 +33,13 @@ import {
     type LiquidacionProfesor,
 } from "../services/liquidaciones.service";
 
+import {
+    crearBoletin,
+    obtenerBoletinesProfesor,
+    type Boletin,
+    type CrearBoletin,
+} from "../services/boletines.service";
+
 import "./ProfesoresDashboard.css";
 
 // ============================================================
@@ -46,6 +52,7 @@ type Seccion =
     | "clases"
     | "alumnos"
     | "asistencias"
+    | "boletines"
     | "liquidaciones"
     | "perfil";
 
@@ -72,8 +79,8 @@ const esIdValido = (valor: unknown): valor is number =>
     valor > 0;
 
 /**
- * Extrae la asistencia independientemente de si el servicio
- * devuelve directamente el objeto o una respuesta con data.
+- Extrae la asistencia independientemente de si el servicio
+- devuelve directamente el objeto o una respuesta con data.
  */
 const extraerAsistencia = (respuesta: unknown): Asistencia | null => {
     if (Array.isArray(respuesta)) {
@@ -119,8 +126,8 @@ const extraerAsistencia = (respuesta: unknown): Asistencia | null => {
 };
 
 /**
- * Interpreta los errores habituales de Axios y NestJS.
- * Prioriza los mensajes enviados por el backend.
+- Interpreta los errores habituales de Axios y NestJS.
+- Prioriza los mensajes enviados por el backend.
  */
 const obtenerMensajeError = (
     error: unknown,
@@ -318,6 +325,24 @@ const ProfesorDashboard = () => {
         useState(false);
 
     // ========================================================
+    // BOLETINES POR ALUMNO
+    // ========================================================
+
+    const [boletines, setBoletines] = useState<Boletin[]>([]);
+    const [loadingBoletines, setLoadingBoletines] = useState(false);
+    const [errorBoletines, setErrorBoletines] = useState("");
+    const [creandoBoletin, setCreandoBoletin] = useState(false);
+
+    const [nuevoBoletin, setNuevoBoletin] = useState({
+        id_alumno: 0,
+        id_grupo: 0,
+        id_periodo: 1,
+        anio: new Date().getFullYear(),
+        fecha_evaluacion: new Date().toISOString().slice(0, 10),
+        observaciones: "",
+    });
+
+    // ========================================================
     // LIQUIDACIONES
     // ========================================================
 
@@ -326,8 +351,8 @@ const ProfesorDashboard = () => {
     >([]);
 
     // ========================================================
-// DATOS DE COBRO - MERCADO PAGO
-// ========================================================
+    // DATOS DE COBRO - MERCADO PAGO
+    // ========================================================
 
     const [aliasMP, setAliasMP] = useState("");
     const [aliasMPGuardado, setAliasMPGuardado] = useState("");
@@ -558,42 +583,170 @@ const ProfesorDashboard = () => {
     };
 
     // ========================================================
-    // CARGAR LIQUIDACIONES DEL PROFESOR
+    // CARGAR Y CREAR BOLETINES POR ALUMNO
     // ========================================================
 
+    const cargarBoletines = async (): Promise<void> => {
+        if (!idProfesor || !esIdValido(idProfesor)) {
+            setBoletines([]);
+            setErrorBoletines("No se pudo identificar al profesor.");
+            return;
+        }
+
+        try {
+            setLoadingBoletines(true);
+            setErrorBoletines("");
+
+            const datos = await obtenerBoletinesProfesor(idProfesor);
+            setBoletines(Array.isArray(datos) ? datos : []);
+        } catch (error: unknown) {
+            console.error("Error obteniendo boletines:", error);
+            setBoletines([]);
+            setErrorBoletines(
+                obtenerMensajeError(
+                    error,
+                    "No se pudieron cargar los boletines.",
+                ),
+            );
+        } finally {
+            setLoadingBoletines(false);
+        }
+    };
+
+    const cambiarDatoBoletin = (
+        campo: keyof typeof nuevoBoletin,
+        valor: string | number,
+    ): void => {
+        setNuevoBoletin((anterior) => ({
+            ...anterior,
+            [campo]: valor,
+        }));
+    };
+
+    const ejecutarCrearBoletin = async (): Promise<void> => {
+        if (!idProfesor || !esIdValido(idProfesor)) {
+            await mostrarError(
+                "Error",
+                "No se pudo obtener el ID del profesor.",
+            );
+            return;
+        }
+
+        const alumnoId = Number(nuevoBoletin.id_alumno);
+        const grupoId = Number(nuevoBoletin.id_grupo);
+        const periodoId = Number(nuevoBoletin.id_periodo);
+        const anioNumero = Number(nuevoBoletin.anio);
+
+        if (!esIdValido(alumnoId)) {
+            await mostrarError(
+                "Alumno requerido",
+                "Seleccioná o ingresá un alumno válido para crear el boletín.",
+            );
+            return;
+        }
+
+        if (!esIdValido(grupoId)) {
+            await mostrarError(
+                "Grupo requerido",
+                "Seleccioná o ingresá un grupo válido.",
+            );
+            return;
+        }
+
+        if (!esIdValido(periodoId)) {
+            await mostrarError(
+                "Período requerido",
+                "Ingresá un ID de período válido mayor que 0.",
+            );
+            return;
+        }
+
+        if (!Number.isInteger(anioNumero) || anioNumero < 2000 || anioNumero > 2100) {
+            await mostrarError(
+                "Año inválido",
+                "Ingresá un año válido.",
+            );
+            return;
+        }
+
+        try {
+            setCreandoBoletin(true);
+            setErrorBoletines("");
+
+            const payload: CrearBoletin = {
+                id_alumno: alumnoId,
+                id_grupo: grupoId,
+                id_profesor: idProfesor,
+                id_periodo: periodoId,
+                anio: anioNumero,
+                ...(nuevoBoletin.fecha_evaluacion
+                    ? { fecha_evaluacion: nuevoBoletin.fecha_evaluacion }
+                    : {}),
+                ...(nuevoBoletin.observaciones.trim()
+                    ? { observaciones: nuevoBoletin.observaciones.trim() }
+                    : {}),
+            };
+
+            await crearBoletin(payload);
+
+            setNuevoBoletin((anterior) => ({
+                ...anterior,
+                observaciones: "",
+            }));
+
+            await cargarBoletines();
+
+            await mostrarExito(
+                "Boletín creado",
+                "El boletín del alumno se registró correctamente.",
+            );
+        } catch (error: unknown) {
+            console.error("Error creando boletín:", error);
+
+            await mostrarError(
+                "No se pudo crear el boletín",
+                obtenerMensajeError(
+                    error,
+                    "Ocurrió un error al registrar el boletín.",
+                ),
+            );
+        } finally {
+            setCreandoBoletin(false);
+        }
+    };
+
     // ========================================================
-// CARGAR DATOS DE COBRO DEL PROFESOR
-// ========================================================
+    // CARGAR DATOS DE COBRO DEL PROFESOR
+    // ========================================================
 
-const cargarCuentaMP = async (): Promise<void> => {
-    try {
-        setLoadingCuentaMP(true);
-        setErrorCuentaMP("");
+    const cargarCuentaMP = async (): Promise<void> => {
+        try {
+            setLoadingCuentaMP(true);
+            setErrorCuentaMP("");
 
-        const cuenta = await obtenerMiCuentaMP();
+            const cuenta = await obtenerMiCuentaMP();
 
-        const alias = cuenta?.alias_mp ?? "";
+            const alias = cuenta?.alias_mp ?? "";
 
-        setAliasMP(alias);
-        setAliasMPGuardado(alias);
+            setAliasMP(alias);
+            setAliasMPGuardado(alias);
+        } catch (error: unknown) {
+            console.error("Error obteniendo cuenta de Mercado Pago:", error);
 
-    } catch (error: unknown) {
-        console.error("Error obteniendo cuenta de Mercado Pago:", error);
+            setErrorCuentaMP(
+                obtenerMensajeError(
+                    error,
+                    "No se pudieron cargar tus datos de cobro.",
+                ),
+            );
+        } finally {
+            setLoadingCuentaMP(false);
+        }
+    };
 
-        setErrorCuentaMP(
-            obtenerMensajeError(
-                error,
-                "No se pudieron cargar tus datos de cobro.",
-            ),
-        );
-    } finally {
-        setLoadingCuentaMP(false);
-    }
-};
-
-// ========================================================
-// GUARDAR ALIAS DE MERCADO PAGO
-// ========================================================
+    // ========================================================
+    // GUARDAR ALIAS DE MERCADO PAGO
+    // ========================================================
 
     const ejecutarGuardarAliasMP = async (): Promise<void> => {
         const aliasNormalizado = aliasMP.trim();
@@ -629,7 +782,6 @@ const cargarCuentaMP = async (): Promise<void> => {
                 "Datos de cobro actualizados",
                 "Tu alias de Mercado Pago se guardó correctamente.",
             );
-
         } catch (error: unknown) {
             console.error("Error guardando alias de Mercado Pago:", error);
 
@@ -644,6 +796,7 @@ const cargarCuentaMP = async (): Promise<void> => {
             setGuardandoAliasMP(false);
         }
     };
+
     const cargarLiquidaciones = async (): Promise<void> => {
         if (!idProfesor || !esIdValido(idProfesor)) {
             setLiquidaciones([]);
@@ -1143,21 +1296,23 @@ const cargarCuentaMP = async (): Promise<void> => {
     // ESTADÍSTICAS GENERALES
     // ========================================================
 
-    const totalAlumnos = useMemo(() => {
-        const ids = new Set<number>();
+    const alumnosUnicos = useMemo(() => {
+        const mapa = new Map<number, AlumnoClase>();
 
         Object.values(alumnosPorGrupo).forEach((lista) => {
             lista.forEach((alumno) => {
                 const idAlumno = Number(alumno.id_alumno);
 
-                if (esIdValido(idAlumno)) {
-                    ids.add(idAlumno);
+                if (esIdValido(idAlumno) && !mapa.has(idAlumno)) {
+                    mapa.set(idAlumno, alumno);
                 }
             });
         });
 
-        return ids.size;
+        return Array.from(mapa.values());
     }, [alumnosPorGrupo]);
+
+    const totalAlumnos = alumnosUnicos.length;
 
     const totalPresentes = useMemo(
         () =>
@@ -1321,6 +1476,34 @@ const cargarCuentaMP = async (): Promise<void> => {
     }, [grupos, clases]);
 
     // ========================================================
+    // VALORES POR DEFECTO DEL FORMULARIO DE BOLETÍN
+    // ========================================================
+
+    useEffect(() => {
+        setNuevoBoletin((anterior) => ({
+            ...anterior,
+            id_grupo:
+                anterior.id_grupo ||
+                (grupos[0]?.id_grupo ? Number(grupos[0].id_grupo) : 0),
+            id_alumno:
+                anterior.id_alumno ||
+                (alumnosUnicos[0]?.id_alumno
+                    ? Number(alumnosUnicos[0].id_alumno)
+                    : 0),
+        }));
+    }, [grupos, alumnosUnicos]);
+
+    // ========================================================
+    // CARGAR BOLETINES AL ENTRAR EN LA SECCIÓN
+    // ========================================================
+
+    useEffect(() => {
+        if (seccion === "boletines" && idProfesor) {
+            void cargarBoletines();
+        }
+    }, [seccion, idProfesor]);
+
+    // ========================================================
     // CARGAR LIQUIDACIONES AL ENTRAR EN LA SECCIÓN
     // ========================================================
 
@@ -1331,14 +1514,14 @@ const cargarCuentaMP = async (): Promise<void> => {
     }, [seccion, idProfesor]);
 
     // ========================================================
-        // CARGAR DATOS DE COBRO AL ENTRAR EN MI PERFIL
-        // ========================================================
+    // CARGAR DATOS DE COBRO AL ENTRAR EN MI PERFIL
+    // ========================================================
 
-        useEffect(() => {
-            if (seccion === "perfil") {
-                void cargarCuentaMP();
-            }
-        }, [seccion]);
+    useEffect(() => {
+        if (seccion === "perfil") {
+            void cargarCuentaMP();
+        }
+    }, [seccion]);
 
     // ========================================================
     // LOADING INICIAL
@@ -1400,6 +1583,13 @@ const cargarCuentaMP = async (): Promise<void> => {
                         onClick={() => cambiarSeccion("asistencias")}
                     >
                         ✅ Asistencias
+                    </button>
+
+                    <button
+                        className={seccion === "boletines" ? "active" : ""}
+                        onClick={() => cambiarSeccion("boletines")}
+                    >
+                        📋 Boletines
                     </button>
 
                     <button
@@ -1597,6 +1787,15 @@ const cargarCuentaMP = async (): Promise<void> => {
                                         }
                                     >
                                         ✅ Asistencias
+                                    </button>
+
+                                    <button
+                                        className="primary-button"
+                                        onClick={() =>
+                                            cambiarSeccion("boletines")
+                                        }
+                                    >
+                                        📋 Boletines
                                     </button>
 
                                     <button
@@ -2309,16 +2508,7 @@ const cargarCuentaMP = async (): Promise<void> => {
                                 </div>
                             ) : (
                                 <div className="attendance-list">
-                                    {Array.from(
-                                        new Map(
-                                            Object.values(alumnosPorGrupo)
-                                                .flat()
-                                                .map((alumno) => [
-                                                    Number(alumno.id_alumno),
-                                                    alumno,
-                                                ]),
-                                        ).values(),
-                                    ).map((alumno) => (
+                                    {alumnosUnicos.map((alumno) => (
                                         <div
                                             className="attendance-item"
                                             key={alumno.id_alumno}
@@ -2345,6 +2535,21 @@ const cargarCuentaMP = async (): Promise<void> => {
                                                         DNI: {alumno.dni}
                                                     </span>
                                                 )}
+                                            </div>
+
+                                            <div className="attendance-actions">
+                                                <button
+                                                    className="outline-button"
+                                                    onClick={() => {
+                                                        setNuevoBoletin((anterior) => ({
+                                                            ...anterior,
+                                                            id_alumno: Number(alumno.id_alumno),
+                                                        }));
+                                                        cambiarSeccion("boletines");
+                                                    }}
+                                                >
+                                                    📋 Crear boletín
+                                                </button>
                                             </div>
                                         </div>
                                     ))}
@@ -2448,6 +2653,320 @@ const cargarCuentaMP = async (): Promise<void> => {
                                                 Registrar asistencia
                                             </button>
                                         </div>
+                                    ))}
+                                </div>
+                            )}
+                        </div>
+                    </section>
+                )}
+
+                {/* ================================================== */}
+                {/* BOLETINES POR ALUMNO */}
+                {/* ================================================== */}
+
+                {seccion === "boletines" && (
+                    <section className="dashboard-section">
+                        <div className="dashboard-card">
+                            <div className="card-header">
+                                <div>
+                                    <span className="section-label">
+                                        BOLETINES
+                                    </span>
+
+                                    <h2>Boletines por alumno</h2>
+
+                                    <p>
+                                        Creá y consultá boletines individuales
+                                        para cada alumno.
+                                    </p>
+                                </div>
+
+                                <button
+                                    className="outline-button"
+                                    onClick={() => void cargarBoletines()}
+                                    disabled={loadingBoletines}
+                                >
+                                    {loadingBoletines
+                                        ? "Actualizando..."
+                                        : "↻ Actualizar"}
+                                </button>
+                            </div>
+
+                            {errorBoletines && (
+                                <div
+                                    className="dashboard-warning"
+                                    style={{
+                                        whiteSpace: "pre-line",
+                                        marginBottom: "20px",
+                                    }}
+                                >
+                                    ⚠️ {errorBoletines}
+                                </div>
+                            )}
+
+                            <div className="profile-info">
+                                <div className="profile-row">
+                                    <span>Alumno</span>
+
+                                    {alumnosUnicos.length > 0 ? (
+                                        <select
+                                            value={nuevoBoletin.id_alumno}
+                                            onChange={(e) =>
+                                                cambiarDatoBoletin(
+                                                    "id_alumno",
+                                                    Number(e.target.value),
+                                                )
+                                            }
+                                            disabled={creandoBoletin}
+                                        >
+                                            <option value={0}>
+                                                Seleccioná un alumno...
+                                            </option>
+                                            {alumnosUnicos.map((alumno) => (
+                                                <option
+                                                    key={alumno.id_alumno}
+                                                    value={alumno.id_alumno}
+                                                >
+                                                    {alumno.nombre} {alumno.apellido} (#{alumno.id_alumno})
+                                                </option>
+                                            ))}
+                                        </select>
+                                    ) : (
+                                        <input
+                                            type="number"
+                                            min="1"
+                                            step="1"
+                                            placeholder="ID del alumno"
+                                            value={nuevoBoletin.id_alumno || ""}
+                                            onChange={(e) =>
+                                                cambiarDatoBoletin(
+                                                    "id_alumno",
+                                                    Number(e.target.value),
+                                                )
+                                            }
+                                            disabled={creandoBoletin}
+                                        />
+                                    )}
+                                </div>
+
+                                <div className="profile-row">
+                                    <span>Grupo</span>
+
+                                    {grupos.length > 0 ? (
+                                        <select
+                                            value={nuevoBoletin.id_grupo}
+                                            onChange={(e) =>
+                                                cambiarDatoBoletin(
+                                                    "id_grupo",
+                                                    Number(e.target.value),
+                                                )
+                                            }
+                                            disabled={creandoBoletin}
+                                        >
+                                            <option value={0}>
+                                                Seleccioná un grupo...
+                                            </option>
+                                            {grupos.map((grupo) => (
+                                                <option
+                                                    key={grupo.id_grupo}
+                                                    value={grupo.id_grupo}
+                                                >
+                                                    {grupo.disciplina} · {grupo.nivel} (#{grupo.id_grupo})
+                                                </option>
+                                            ))}
+                                        </select>
+                                    ) : (
+                                        <input
+                                            type="number"
+                                            min="1"
+                                            step="1"
+                                            placeholder="ID del grupo"
+                                            value={nuevoBoletin.id_grupo || ""}
+                                            onChange={(e) =>
+                                                cambiarDatoBoletin(
+                                                    "id_grupo",
+                                                    Number(e.target.value),
+                                                )
+                                            }
+                                            disabled={creandoBoletin}
+                                        />
+                                    )}
+                                </div>
+
+                                <div className="profile-row">
+                                    <span>ID Período</span>
+
+                                    <input
+                                        type="number"
+                                        min="1"
+                                        step="1"
+                                        value={nuevoBoletin.id_periodo}
+                                        onChange={(e) =>
+                                            cambiarDatoBoletin(
+                                                "id_periodo",
+                                                Number(e.target.value),
+                                            )
+                                        }
+                                        disabled={creandoBoletin}
+                                    />
+                                </div>
+
+                                <div className="profile-row">
+                                    <span>Año</span>
+
+                                    <input
+                                        type="number"
+                                        min="2000"
+                                        max="2100"
+                                        step="1"
+                                        value={nuevoBoletin.anio}
+                                        onChange={(e) =>
+                                            cambiarDatoBoletin(
+                                                "anio",
+                                                Number(e.target.value),
+                                            )
+                                        }
+                                        disabled={creandoBoletin}
+                                    />
+                                </div>
+
+                                <div className="profile-row">
+                                    <span>Fecha de evaluación</span>
+
+                                    <input
+                                        type="date"
+                                        value={nuevoBoletin.fecha_evaluacion}
+                                        onChange={(e) =>
+                                            cambiarDatoBoletin(
+                                                "fecha_evaluacion",
+                                                e.target.value,
+                                            )
+                                        }
+                                        disabled={creandoBoletin}
+                                    />
+                                </div>
+
+                                <div className="profile-row">
+                                    <span>Observaciones</span>
+
+                                    <input
+                                        type="text"
+                                        placeholder="Observaciones del desempeño del alumno..."
+                                        value={nuevoBoletin.observaciones}
+                                        onChange={(e) =>
+                                            cambiarDatoBoletin(
+                                                "observaciones",
+                                                e.target.value,
+                                            )
+                                        }
+                                        disabled={creandoBoletin}
+                                    />
+                                </div>
+
+                                <div
+                                    style={{
+                                        marginTop: "20px",
+                                        display: "flex",
+                                        gap: "10px",
+                                    }}
+                                >
+                                    <button
+                                        className="primary-button"
+                                        onClick={() =>
+                                            void ejecutarCrearBoletin()
+                                        }
+                                        disabled={creandoBoletin}
+                                    >
+                                        {creandoBoletin
+                                            ? "Guardando boletín..."
+                                            : "Crear boletín"}
+                                    </button>
+                                </div>
+                            </div>
+
+                            {loadingBoletines ? (
+                                <div className="loading">
+                                    Cargando boletines...
+                                </div>
+                            ) : boletines.length === 0 ? (
+                                <div
+                                    className="empty-state"
+                                    style={{ marginTop: "25px" }}
+                                >
+                                    <div>📋</div>
+                                    <strong>No hay boletines registrados</strong>
+                                    <span>
+                                        Completá el formulario para crear el
+                                        primer boletín de un alumno.
+                                    </span>
+                                </div>
+                            ) : (
+                                <div
+                                    className="groups-grid"
+                                    style={{ marginTop: "25px" }}
+                                >
+                                    {boletines.map((boletin) => (
+                                        <article
+                                            className="group-card"
+                                            key={boletin.id_boletin}
+                                        >
+                                            <div className="group-card-header">
+                                                <span>
+                                                    Boletín #{boletin.id_boletin}
+                                                </span>
+                                                <span>{boletin.anio}</span>
+                                            </div>
+
+                                            <h3>
+                                                {boletin.nombre_alumno ||
+                                                boletin.apellido_alumno
+                                                    ? `${boletin.nombre_alumno ?? ""} ${boletin.apellido_alumno ?? ""}`.trim()
+                                                    : `Alumno #${boletin.id_alumno}`}
+                                            </h3>
+
+                                            <div className="profile-info">
+                                                <div className="profile-row">
+                                                    <span>Alumno</span>
+                                                    <strong>
+                                                        #{boletin.id_alumno}
+                                                    </strong>
+                                                </div>
+
+                                                <div className="profile-row">
+                                                    <span>Grupo</span>
+                                                    <strong>
+                                                        {boletin.disciplina
+                                                            ? `${boletin.disciplina}${boletin.nivel ? ` · ${boletin.nivel}` : ""}`
+                                                            : `#${boletin.id_grupo}`}
+                                                    </strong>
+                                                </div>
+
+                                                <div className="profile-row">
+                                                    <span>Período</span>
+                                                    <strong>
+                                                        {boletin.periodo ??
+                                                            `#${boletin.id_periodo}`}
+                                                    </strong>
+                                                </div>
+
+                                                <div className="profile-row">
+                                                    <span>Evaluación</span>
+                                                    <strong>
+                                                        {formatearFecha(
+                                                            boletin.fecha_evaluacion,
+                                                        )}
+                                                    </strong>
+                                                </div>
+
+                                                <div className="profile-row">
+                                                    <span>Observaciones</span>
+                                                    <strong>
+                                                        {boletin.observaciones ||
+                                                            "-"}
+                                                    </strong>
+                                                </div>
+                                            </div>
+                                        </article>
                                     ))}
                                 </div>
                             )}
@@ -2726,11 +3245,6 @@ const cargarCuentaMP = async (): Promise<void> => {
                 {/* ================================================== */}
                 {/* PERFIL */}
                 {/* ================================================== */}
-
-
-{/* ================================================== */}
-{/* PERFIL */}
-{/* ================================================== */}
 
                 {seccion === "perfil" && (
                     <section className="dashboard-section">
