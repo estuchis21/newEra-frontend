@@ -38,7 +38,7 @@ import {
     obtenerBoletinesProfesor,
     type Boletin,
     type CrearBoletin,
-} from "../services/boletines.service";
+} from "../services/botelines.service";
 
 import "./ProfesoresDashboard.css";
 
