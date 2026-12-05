@@ -544,8 +544,6 @@ export default function AlumnoDashboard() {
       const listaCuotas = Array.isArray(datosCuotas) ? datosCuotas : [];
       setCuotas(listaCuotas);
 
-      // Si el alumno no tiene cuotas registradas aún (alumno nuevo sin historial),
-      // no bloquear el acceso por morosidad.
       const permitido =
         listaCuotas.length === 0 ? true : resultado.puedeAcceder;
 
@@ -761,11 +759,13 @@ export default function AlumnoDashboard() {
   };
 
   const handleAgregarPersonaAutorizada = async () => {
-    if (!idAlumno) {
+    const idAlumnoObjetivo = obtenerIdValido(idAlumno);
+
+    if (!idAlumnoObjetivo) {
       await Swal.fire({
         icon: "error",
         title: "Error",
-        text: "No se pudo identificar al alumno.",
+        text: "No se pudo identificar un ID de alumno válido.",
       });
       return;
     }
@@ -808,7 +808,7 @@ export default function AlumnoDashboard() {
       setErrorPersonasAutorizadas("");
 
       const respuesta = await crearPersonaAutorizada({
-        id_alumno: idAlumno,
+        id_alumno: idAlumnoObjetivo,
         nombre,
         apellido,
         dni,
@@ -847,13 +847,21 @@ export default function AlumnoDashboard() {
     } catch (error: unknown) {
       console.error("Error agregando persona autorizada:", error);
 
+      const mensajeBackend = obtenerMensajeError(
+        error,
+        "Ocurrió un error al registrar la persona autorizada."
+      );
+
+      const detalleValidacion = mensajeBackend.includes("menor de edad")
+        ? `${mensajeBackend} (id_alumno enviado: ${idAlumnoObjetivo}). Verificá en la tabla de alumnos que es_menor esté en true (t) y que los cambios estén guardados.`
+        : mensajeBackend;
+
+      setErrorPersonasAutorizadas(detalleValidacion);
+
       await Swal.fire({
         icon: "error",
         title: "No se pudo agregar la persona autorizada",
-        text: obtenerMensajeError(
-          error,
-          "Ocurrió un error al registrar la persona autorizada."
-        ),
+        text: detalleValidacion,
       });
     } finally {
       setGuardandoPersonaAutorizada(false);
