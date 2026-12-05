@@ -17,7 +17,7 @@ export default function Registro() {
         username: "",
         celular: "",
         id_rol: "",
-        es_menor: false,
+        es_menor: "",
     });
 
     const handleChange = (
@@ -177,7 +177,7 @@ export default function Registro() {
                 username: "",
                 celular: "",
                 id_rol: "",
-                es_menor: false,
+                es_menor: "",
             });
 
             // Redireccionar según el rol
@@ -318,7 +318,7 @@ export default function Registro() {
                         <input
                             type="checkbox"
                             name="es_menor"
-                            checked={form.es_menor}
+                            checked={form.es_menor === "true"}
                             onChange={handleChange}
                         />
 
