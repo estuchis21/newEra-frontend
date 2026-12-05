@@ -17,7 +17,7 @@ export default function Registro() {
         username: "",
         celular: "",
         id_rol: "",
-        es_menor: "",
+        es_menor: false,
     });
 
     const handleChange = (
@@ -76,9 +76,9 @@ export default function Registro() {
                     id_rol: rol,
                 },
 
-                // Enviar un booleano real para los alumnos
+                // Enviar booleano real
                 es_menor: rol === 2
-                    ? Boolean(form.es_menor)
+                    ? form.es_menor
                     : null,
             };
 
@@ -177,7 +177,7 @@ export default function Registro() {
                 username: "",
                 celular: "",
                 id_rol: "",
-                es_menor: "",
+                es_menor: false,
             });
 
             // Redireccionar según el rol
@@ -318,7 +318,7 @@ export default function Registro() {
                         <input
                             type="checkbox"
                             name="es_menor"
-                            checked={form.es_menor === "true"}
+                            checked={form.es_menor}
                             onChange={handleChange}
                         />
 
