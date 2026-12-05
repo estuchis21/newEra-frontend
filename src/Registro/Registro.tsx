@@ -56,6 +56,32 @@ export default function Registro() {
 
             const rol = Number(form.id_rol);
 
+            // Validar que el rol sea correcto
+            if (![1, 2, 3].includes(rol)) {
+                throw new Error(
+                    "Seleccione un tipo de usuario válido"
+                );
+            }
+
+            // Construir los datos del registro
+            const datos = {
+                usuario: {
+                    nombre: form.nombre,
+                    apellido: form.apellido,
+                    dni: form.dni,
+                    email: form.email,
+                    contrasena: form.contrasena,
+                    username: form.username,
+                    celular: form.celular,
+                    id_rol: rol,
+                },
+
+                // Enviar un booleano real para los alumnos
+                es_menor: rol === 2
+                    ? Boolean(form.es_menor)
+                    : null,
+            };
+
             console.log(
                 "================================="
             );
@@ -66,31 +92,23 @@ export default function Registro() {
             );
 
             console.log(
-                "FORMULARIO:",
-                form
+                "ESTADO DEL CHECKBOX:",
+                form.es_menor
             );
-            const datos = {
-                usuario: {
-                    nombre: form.nombre,
-                    apellido: form.apellido,
-                    dni: form.dni,
-                    email: form.email,
-                    contrasena: form.contrasena,
-                    username: form.username,
-                    celular: form.celular,
-                    id_rol: Number(form.id_rol),
-                },
-                es_menor: Number(form.id_rol) === 2
-                    ? form.es_menor
-                    : null,
-            };
+
+            console.log(
+                "TIPO DE DATO ES_MENOR:",
+                typeof datos.es_menor
+            );
 
             console.log(
                 "DATOS ENVIADOS AL BACKEND:",
                 JSON.stringify(datos, null, 2)
             );
 
-            const usuarioRegistrado = await registrarAlumno(datos);
+            // Registrar usuario
+            const usuarioRegistrado =
+                await registrarAlumno(datos);
 
             console.log(
                 "RESPUESTA DEL BACKEND:",
@@ -117,8 +135,7 @@ export default function Registro() {
 
             // Verificar que el backend respetó el rol
             if (
-                Number(usuarioRegistrado.id_rol)
-                !== rol
+                Number(usuarioRegistrado.id_rol) !== rol
             ) {
 
                 throw new Error(
@@ -129,9 +146,7 @@ export default function Registro() {
             // Guardar usuario COMPLETO
             localStorage.setItem(
                 "usuario",
-                JSON.stringify(
-                    usuarioRegistrado
-                )
+                JSON.stringify(usuarioRegistrado)
             );
 
             console.log(
@@ -141,6 +156,7 @@ export default function Registro() {
                 )
             );
 
+            // Confirmación de registro
             await Swal.fire({
                 title: "¡Registro exitoso!",
                 text: `Bienvenido ${form.nombre}`,
@@ -151,6 +167,7 @@ export default function Registro() {
                 confirmButtonColor: "#9b00ff",
             });
 
+            // Limpiar formulario
             setForm({
                 nombre: "",
                 apellido: "",
@@ -163,6 +180,7 @@ export default function Registro() {
                 es_menor: false,
             });
 
+            // Redireccionar según el rol
             if (rol === 2) {
 
                 navigate("/alumno");
@@ -268,13 +286,13 @@ export default function Registro() {
                     required
                 />
 
-
                 <select
                     name="id_rol"
                     value={form.id_rol}
                     onChange={handleChange}
                     required
                 >
+
                     <option value="">
                         Seleccione tipo de usuario
                     </option>
@@ -290,8 +308,8 @@ export default function Registro() {
                     <option value="3">
                         Profesor
                     </option>
-                </select>
 
+                </select>
 
                 {Number(form.id_rol) === 2 && (
 
@@ -307,6 +325,7 @@ export default function Registro() {
                         Es menor de edad
 
                     </label>
+
                 )}
 
                 <input
