@@ -15,6 +15,26 @@ export interface AdminDashboard {
   };
 }
 
+
+export interface Disciplina {
+  id_disciplina: number;
+  disciplina: string;
+}
+
+export async function obtenerDisciplinas(): Promise<Disciplina[]> {
+  const response = await api.get<Disciplina[]>("/disciplinas");
+  return response.data;
+}
+
+export async function crearDisciplina(disciplina: string) {
+  const response = await api.post("/disciplinas/crear", {
+    disciplina,
+  });
+
+  return response.data;
+}
+
+
 export async function obtenerDashboardAdmin(idUsuario: number) {
   const response = await api.get<AdminDashboard>(
     `/administracion/dashboard/${idUsuario}`,
