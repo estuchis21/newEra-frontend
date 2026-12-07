@@ -15,8 +15,10 @@ import {
 import {
   obtenerDisciplinas,
   crearDisciplina,
-  type Disciplina,
 } from "../services/disciplinas.service";
+
+
+import { type Disciplina } from "../services/administracion.service";
 
 import LiquidacionesAdmin from "./LiquidacionesAdmin";
 import "./AdministracionDashboard.css";
