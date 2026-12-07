@@ -8,10 +8,6 @@ export default function Navbar() {
             {/* Barra superior */}
             <div className="top-bar">
 
-                <div className="top-info">
-                    <span>📞 +54 9 2364 123456</span>
-                    <span>🕒 Lun - Vie | 08:00 - 22:00</span>
-                </div>
 
                 <div className="navbar-buttons">
                     <button className="btn-login" onClick={() => window.location.href = "/login"}>
@@ -37,10 +33,6 @@ export default function Navbar() {
 
                 <li>
                     <a href="/">Inicio</a>
-                </li>
-
-                <li>
-                    <a href="/clases">Clases</a>
                 </li>
 
                 <li>
